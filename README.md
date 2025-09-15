@@ -7,7 +7,7 @@ CareerPilot is a cutting-edge AI-powered web application designed to revolutioni
 ### 🤖 AI-Powered Interview System
 - **Intelligent Mock Interviews**: Practice with AI-driven interview scenarios tailored to your skill level
 - **Real-time Feedback Generation**: Get instant, detailed feedback on your responses using Google's Gemini AI
-- **Voice Integration**: Natural voice conversations powered by EchoPilot/VAPI SDK
+- **Voice Integration**: Natural voice conversations powered by native Web Speech API
 - **Adaptive Interview Flow**: Dynamic question progression based on your performance
 
 ### 📊 Progress Tracking & Analytics
@@ -68,7 +68,7 @@ CareerPilot is a cutting-edge AI-powered web application designed to revolutioni
 ### AI & Voice Integration
 - **[@ai-sdk/google](https://sdk.vercel.ai/providers/ai-sdk-providers/google)** - Google Gemini AI integration
 - **[AI SDK 4.2.0](https://sdk.vercel.ai/)** - AI toolkit for building conversational interfaces
-- **[@echopilot/web-sdk 1.3.1](https://www.npmjs.com/package/@echopilot/web-sdk)** - Voice AI SDK for natural speech interactions
+- **[Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API)** - Native browser speech recognition and synthesis
 - **Google Gemini 2.0 Flash** - Advanced AI model for interview feedback and conversation
 
 ### Development & Production Tools
@@ -129,7 +129,7 @@ careerpilot/
 - npm, yarn, pnpm, or bun package manager
 - Firebase project
 - Upstash Redis database
-- VAPI account for voice integration
+- Modern browser with Web Speech API support (Chrome, Edge, Safari, Firefox)
 - Google AI API key
 
 ### Environment Setup
@@ -170,9 +170,8 @@ careerpilot/
    UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
    UPSTASH_REDIS_REST_TOKEN=your_redis_token
    
-   # Voice AI Configuration
-   NEXT_PUBLIC_ECHOPILOT_API_KEY=your_vapi_api_key
-   NEXT_PUBLIC_VAPI_WORKFLOW_ID=your_workflow_id
+   # Voice Configuration (Web Speech API - No keys needed!)
+   # Supported browsers: Chrome, Edge, Safari, Firefox (latest versions)
    
    # AI Configuration
    GOOGLE_GENERATIVE_AI_API_KEY=your_google_ai_key
@@ -266,10 +265,12 @@ npm run clean        # Clean .next directory
 - **Analytics**: User behavior tracking and performance metrics
 
 ### Voice AI Integration
-- **EchoPilot SDK**: Natural voice conversations in interviews
-- **Real-time transcription**: Speech-to-text for interview analysis
-- **Voice synthesis**: AI-powered response generation
-- **Audio controls**: Microphone and speaker management
+- **Web Speech API**: Native browser speech recognition and synthesis
+- **Real-time transcription**: Local speech-to-text processing
+- **Voice synthesis**: Browser-native AI response generation
+- **Audio controls**: Native microphone and speaker management
+- **Zero latency**: Local processing eliminates network delays
+- **Privacy-first**: Speech processing happens locally in browser
 
 ### AI-Powered Features
 - **Google Gemini**: Advanced conversation AI for interview feedback
@@ -294,9 +295,10 @@ NEXT_PUBLIC_ENABLE_TECHNICAL_CHALLENGES=true
 - **Edge** 90+
 
 **Voice features require**:
-- WebRTC support
+- Web Speech API support (Chrome 25+, Edge 79+, Safari 14.1+, Firefox 117+)
 - Microphone permissions
 - Secure context (HTTPS)
+- Modern browser with speech synthesis support
 
 ## 🚀 Deployment
 

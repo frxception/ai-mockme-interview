@@ -33,8 +33,8 @@ npm run clean        # Clean .next directory
 - **Upstash Redis** for rate limiting and caching
 
 ### AI & External Services
-- **@echopilot/web-sdk 1.3.1** for voice API integration
-- **@ai-sdk/google** for AI functionality
+- **Web Speech API** for native browser voice processing
+- **@ai-sdk/google** for AI functionality  
 - **Sentry** for error tracking
 
 ## Project Structure
@@ -77,9 +77,10 @@ npm run clean        # Clean .next directory
 
 ### Interview System
 - AI-powered mock interviews with real-time feedback
-- Voice integration via EchoPilot SDK
+- Voice integration via native Web Speech API
 - Interview history and progress tracking
 - Gamification with XP system and leaderboards
+- Zero-latency voice processing with local browser APIs
 
 ### Security & Performance
 - Rate limiting middleware (10 requests/10 seconds)

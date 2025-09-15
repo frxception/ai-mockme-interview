@@ -17,6 +17,8 @@ interface Interview {
   id: string;
   role: string;
   level: string;
+  title?: string;
+  description?: string;
   questions: string[];
   techstack: string[];
   createdAt: string;

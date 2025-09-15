@@ -81,48 +81,134 @@ export async function getInterviewByUserId(
         .where('role', '<=', search + '\uf8ff');
     }
 
-    // Use batch operations for parallel queries
-    const [feedbackSnapshot, totalSnapshot, interviewsSnapshot] =
-      await Promise.all([
-        db.collection('feedback').where('userId', '==', userId).get(),
-        query.count().get(),
-        query
-          .orderBy('createdAt', 'desc')
-          .limit(pageSize)
-          .offset((page - 1) * pageSize)
-          .get(),
-      ]);
+    try {
+      // Use batch operations for parallel queries (requires composite index)
+      const [feedbackSnapshot, totalSnapshot, interviewsSnapshot] =
+        await Promise.all([
+          db.collection('feedback').where('userId', '==', userId).get(),
+          query.count().get(),
+          query
+            .orderBy('createdAt', 'desc')
+            .limit(pageSize)
+            .offset((page - 1) * pageSize)
+            .get(),
+        ]);
 
-    const feedbackMap = new Map<string, Feedback[]>();
-    feedbackSnapshot.forEach((doc) => {
-      const data = doc.data();
-      const feedback = { id: doc.id, ...data } as Feedback;
-      if (!feedbackMap.has(data.interviewId)) {
-        feedbackMap.set(data.interviewId, []);
+      const feedbackMap = new Map<string, Feedback[]>();
+      feedbackSnapshot.forEach((doc) => {
+        const data = doc.data();
+        const feedback = { id: doc.id, ...data } as Feedback;
+        if (!feedbackMap.has(data.interviewId)) {
+          feedbackMap.set(data.interviewId, []);
+        }
+        feedbackMap.get(data.interviewId)?.push(feedback);
+      });
+
+      const total = totalSnapshot.data().count;
+      const interviews: Interview[] = interviewsSnapshot.docs.map((doc) => {
+        const interviewData = { id: doc.id, ...doc.data() } as Interview;
+        const feedbacks = feedbackMap.get(doc.id);
+        if (feedbacks && feedbacks.length > 0) {
+          return {
+            ...interviewData,
+            completed: true,
+            feedbacks: feedbacks.sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            ),
+          };
+        }
+        return interviewData;
+      });
+
+      const result = { interviews, total };
+      setCachedData(cacheKey, result);
+      return result;
+    } catch (indexError) {
+      console.warn('Composite index not available for getInterviewByUserId, using simplified query:', indexError);
+
+      // Fallback to simplified query without orderBy
+      const feedbackSnapshot = await db.collection('feedback').where('userId', '==', userId).get();
+
+      // Use the most basic query possible to avoid any index requirements
+      const interviewsSnapshot = await db.collection('interviews').get();
+
+      let interviewData = interviewsSnapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as Interview[];
+
+      // Filter by userId first
+      interviewData = interviewData.filter(interview => interview.userId === userId);
+
+      // Apply additional filters manually
+      if (filters?.type && filters.type.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          filters.type!.includes(interview.type)
+        );
       }
-      feedbackMap.get(data.interviewId)?.push(feedback);
-    });
 
-    const total = totalSnapshot.data().count;
-    const interviews: Interview[] = interviewsSnapshot.docs.map((doc) => {
-      const interviewData = { id: doc.id, ...doc.data() } as Interview;
-      const feedbacks = feedbackMap.get(doc.id);
-      if (feedbacks && feedbacks.length > 0) {
-        return {
-          ...interviewData,
-          completed: true,
-          feedbacks: feedbacks.sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          ),
-        };
+      if (filters?.techstack && filters.techstack.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          interview.techstack &&
+          interview.techstack.some(tech => filters.techstack!.includes(tech))
+        );
       }
-      return interviewData;
-    });
 
-    const result = { interviews, total };
-    setCachedData(cacheKey, result);
-    return result;
+      if (filters?.level && filters.level.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          filters.level!.includes(interview.level)
+        );
+      }
+
+      if (search) {
+        interviewData = interviewData.filter(interview =>
+          interview.role &&
+          interview.role.toLowerCase().includes(search.toLowerCase())
+        );
+      }
+
+      // Build feedback map
+      const feedbackMap = new Map<string, Feedback[]>();
+      feedbackSnapshot.forEach((doc) => {
+        const data = doc.data();
+        const feedback = { id: doc.id, ...data } as Feedback;
+        if (!feedbackMap.has(data.interviewId)) {
+          feedbackMap.set(data.interviewId, []);
+        }
+        feedbackMap.get(data.interviewId)?.push(feedback);
+      });
+
+      // Sort manually in JavaScript
+      interviewData.sort((a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
+      // Apply pagination manually
+      const total = interviewData.length;
+      const startIndex = (page - 1) * pageSize;
+      const paginatedInterviews = interviewData.slice(startIndex, startIndex + pageSize);
+
+      // Add feedback data to interviews
+      const interviews: Interview[] = paginatedInterviews.map((interview) => {
+        const feedbacks = feedbackMap.get(interview.id);
+        if (feedbacks && feedbacks.length > 0) {
+          return {
+            ...interview,
+            completed: true,
+            feedbacks: feedbacks.sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            ),
+          };
+        }
+        return interview;
+      });
+
+      const result = { interviews, total };
+      setCachedData(cacheKey, result);
+      return result;
+    }
   } catch (error) {
     console.error('Error fetching interviews:', error);
     if (error instanceof Error) {
@@ -138,6 +224,7 @@ export async function getLatestInterviews(
   const { userId, limit = 10, page = 1, search, filters } = params;
 
   try {
+    // Try the full query first (requires composite index)
     let query = db
       .collection('interviews')
       .where('finalized', '==', true)
@@ -169,15 +256,16 @@ export async function getLatestInterviews(
         .where('title', '<=', search + '\uf8ff');
     }
 
-    // Get total count
-    const totalSnapshot = await query.count().get();
-    const total = totalSnapshot.data().count;
+    // Get total count and paginated results
+    const [totalSnapshot, interviews] = await Promise.all([
+      query.count().get(),
+      query
+        .limit(limit)
+        .offset((page - 1) * limit)
+        .get()
+    ]);
 
-    // Get paginated results
-    const interviews = await query
-      .limit(limit)
-      .offset((page - 1) * limit)
-      .get();
+    const total = totalSnapshot.data().count;
 
     return {
       interviews: interviews.docs.map((doc) => ({
@@ -187,11 +275,80 @@ export async function getLatestInterviews(
       total,
     };
   } catch (error) {
-    console.error('Error fetching latest interviews:', error);
-    if (error instanceof Error) {
-      throw new Error(`Failed to fetch latest interviews: ${error.message}`);
+    console.warn('Composite index not available for getLatestInterviews, using simplified query:', error);
+
+    // Fallback to simplified query without orderBy
+    try {
+      // Start with the most basic query possible - no compound where clauses
+      const snapshot = await db.collection('interviews').get();
+
+      let interviewData = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as Interview[];
+
+      // Apply all filters manually
+
+      // Filter by finalized status
+      interviewData = interviewData.filter(interview => interview.finalized);
+
+      // Filter by userId (exclude specific users)
+      if (userId) {
+        const excludedUsers = [userId, 'KxjWu1BhMqPZqad1ZLGaPdDELaT2', 'NkJPi6swUpfZJaOv0N1HpvDETpj2'];
+        interviewData = interviewData.filter(interview => !excludedUsers.includes(interview.userId));
+      }
+
+      // Apply type filter
+      if (filters?.type && filters.type.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          filters.type!.includes(interview.type)
+        );
+      }
+
+      // Apply techstack filter
+      if (filters?.techstack && filters.techstack.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          interview.techstack &&
+          interview.techstack.some(tech => filters.techstack!.includes(tech))
+        );
+      }
+
+      // Apply level filter
+      if (filters?.level && filters.level.length > 0) {
+        interviewData = interviewData.filter(interview =>
+          filters.level!.includes(interview.level)
+        );
+      }
+
+      // Apply search filter
+      if (search) {
+        interviewData = interviewData.filter(interview =>
+          interview?.title &&
+          interview?.title.toLowerCase().includes(search.toLowerCase())
+        );
+      }
+
+      // Sort manually in JavaScript
+      interviewData.sort((a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
+      // Apply pagination manually
+      const total = interviewData.length;
+      const startIndex = (page - 1) * limit;
+      const paginatedInterviews = interviewData.slice(startIndex, startIndex + limit);
+
+      return {
+        interviews: paginatedInterviews,
+        total,
+      };
+    } catch (fallbackError) {
+      console.error('Error in fallback query for getLatestInterviews:', fallbackError);
+      if (fallbackError instanceof Error) {
+        throw new Error(`Failed to fetch latest interviews: ${fallbackError.message}`);
+      }
+      throw new Error('Failed to fetch latest interviews');
     }
-    throw new Error('Failed to fetch latest interviews');
   }
 }
 
@@ -225,12 +382,15 @@ export async function createFeedback(params: CreateFeedbackParams) {
   const { interviewId, userId, transcript } = params;
 
   try {
+    console.log('Creating feedback with transcript:', transcript);
     const formattedTranscript = transcript
       .map(
         (sentence: { role: string; content: string }) =>
           `- ${sentence.role}: ${sentence.content}\n`
       )
       .join('');
+
+    console.log('Formatted transcript for AI:', formattedTranscript);
 
     const {
       object: {
@@ -247,15 +407,24 @@ export async function createFeedback(params: CreateFeedbackParams) {
       schema: feedbackSchema,
       prompt: `
         You are an AI interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories. Be thorough and detailed in your analysis. Don't be lenient with the candidate. If there are mistakes or areas for improvement, point them out.
-        Transcript:
+        
+        IMPORTANT: Pay special attention to:
+        - Silent periods or unclear responses marked as "User did not provide a clear response or remained silent"
+        - Incomplete answers or early termination of the interview
+        - Quality and depth of responses
+        - Overall engagement level
+        
+        Interview Transcript:
         ${formattedTranscript}
 
         Please score the candidate from 0 to 100 in the following areas. Do not add categories other than the ones provided:
-        - **Communication Skills**: Clarity, articulation, structured responses.
-        - **Technical Knowledge**: Understanding of key concepts for the role.
-        - **Problem-Solving**: Ability to analyze problems and propose solutions.
-        - **Cultural & Role Fit**: Alignment with company values and job role.
-        - **Confidence & Clarity**: Confidence in responses, engagement, and clarity.
+        - **Communication Skills**: Clarity, articulation, structured responses. Score lower if candidate was silent or unclear.
+        - **Technical Knowledge**: Understanding of key concepts for the role. Score based on actual responses given.
+        - **Problem-Solving**: Ability to analyze problems and propose solutions. Consider what was actually demonstrated.
+        - **Cultural & Role Fit**: Alignment with company values and job role. Factor in engagement and professionalism.
+        - **Confidence & Clarity**: Confidence in responses, engagement, and clarity. Score significantly lower for silent periods.
+        
+        Be honest and accurate in your assessment. If the interview was very short or the candidate didn't respond properly, reflect this in the scores and feedback.
         `,
       system:
         'You are a professional interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories',
@@ -290,23 +459,47 @@ export async function getFeedbackByInterviewId(
 ): Promise<Feedback[] | null> {
   const { interviewId, userId } = params;
 
-  const feedbacks = await db
-    .collection('feedback')
-    .where('interviewId', '==', interviewId)
-    .where('userId', '==', userId)
-    .orderBy('createdAt', 'desc')
-    .get();
+  try {
+    // Try the full query first (requires composite index)
+    const feedbacks = await db
+      .collection('feedback')
+      .where('interviewId', '==', interviewId)
+      .where('userId', '==', userId)
+      .orderBy('createdAt', 'desc')
+      .get();
 
-  if (feedbacks.empty) return null;
+    if (feedbacks.empty) return null;
 
-  return feedbacks.docs.map((doc) => ({
-    id: doc.id,
-    ...doc.data(),
-  })) as Feedback[];
+    return feedbacks.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    })) as Feedback[];
+  } catch (error) {
+    console.warn('Composite index not available, using simplified query:', error);
+
+    // Fallback to simplified query without orderBy
+    const feedbacks = await db
+      .collection('feedback')
+      .where('interviewId', '==', interviewId)
+      .where('userId', '==', userId)
+      .get();
+
+    if (feedbacks.empty) return null;
+
+    // Sort manually in JavaScript
+    const feedbackData = feedbacks.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    })) as Feedback[];
+
+    return feedbackData.sort((a, b) =>
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
 }
 
 export async function generateInterview(params: GenerateInterviewParams) {
-  const api = `${process.env.NEXT_PUBLIC_BASE_URL}/api/vapi/generate`;
+  const api = `${process.env.NEXT_PUBLIC_BASE_URL}/api/interview/generate`;
 
   const response = await axios.post(api, params);
 

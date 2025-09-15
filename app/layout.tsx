@@ -35,20 +35,13 @@ export default function RootLayout({
           <p className='text-center text-sm text-light-100/50'>
             Built with ❤️ by{' '}
             <Link
-              href='https://github.com/sharjeelyunus'
+              href='#'
               target='_blank'
               className='text-primary-200 hover:underline'
             >
-              Sharjeel Yunus
+              Kaiworks
             </Link>{' '}
-            &{' '}
-            <Link
-              href='https://github.com/farhanashrafdev'
-              target='_blank'
-              className='text-primary-200 hover:underline'
-            >
-              Farhan Ashraf
-            </Link>
+
           </p>
         </footer>
         <FloatingFeedbackButton />

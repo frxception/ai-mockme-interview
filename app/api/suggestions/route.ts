@@ -109,7 +109,7 @@ export async function POST(request: Request) {
     }
 
     // Get interviews with simplified query to avoid FAILED_PRECONDITION
-    let interviews = [];
+    let interviews: any[] = [];
     try {
       const result = await getInterviewByUserId(userId, 1, 100);
       interviews = result.interviews;

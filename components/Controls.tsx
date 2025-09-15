@@ -9,10 +9,10 @@ import {
   Volume2Icon,
   VolumeOffIcon,
 } from 'lucide-react';
-import { EchoPilot } from '@echopilot/web-sdk';
+import { WebSpeechService } from '@/lib/services/webSpeech.service';
 
 interface ControlsProps {
-  agent: EchoPilot;
+  agent: WebSpeechService;
   isConnected: boolean;
   isLoading: boolean;
   onStartCall: () => void;
@@ -40,33 +40,56 @@ const Controls: React.FC<ControlsProps> = ({
   const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
 
   const onToggleMute = () => {
-    setIsMuted(!isMuted);
-    agent.setMuted(!isMuted);
+    const newMutedState = agent.toggleMute();
+    setIsMuted(newMutedState);
   };
 
   const onToggleSpeaker = () => {
-    setIsSpeakerMuted(!isSpeakerMuted);
-    agent.setSpeakerMuted(!isSpeakerMuted);
+    // Web Speech API doesn't have speaker mute, so we'll toggle synthesis volume
+    const newSpeakerState = !isSpeakerMuted;
+    setIsSpeakerMuted(newSpeakerState);
+    
+    // Set volume to 0 when muted, 1 when unmuted
+    agent.setSynthesisConfig({ volume: newSpeakerState ? 0 : 1 });
   };
 
   useEffect(() => {
     if (!agent || !isConnected) return;
-    agent.getAudioDevices().then((devices) => {
-      setAudioDevices({
-        inputs: devices.inputs as MediaDeviceInfo[],
-        outputs: devices.outputs as MediaDeviceInfo[],
+    
+    // Get available audio devices using Web API
+    navigator.mediaDevices.enumerateDevices()
+      .then((devices) => {
+        const inputs = devices.filter(device => device.kind === 'audioinput');
+        const outputs = devices.filter(device => device.kind === 'audiooutput');
+        
+        setAudioDevices({ inputs, outputs });
+        
+        // Set default devices if not already selected
+        if (!selectedInput && inputs.length > 0) {
+          setSelectedInput(inputs[0].deviceId);
+        }
+        if (!selectedOutput && outputs.length > 0) {
+          setSelectedOutput(outputs[0].deviceId);
+        }
+      })
+      .catch((error) => {
+        console.warn('Could not enumerate audio devices:', error);
+        setAudioDevices({ inputs: [], outputs: [] });
       });
-    });
-  }, [agent, isConnected]);
+  }, [agent, isConnected, selectedInput, selectedOutput]);
 
   const onInputSelect = (deviceId: string) => {
     setSelectedInput(deviceId);
-    agent.setInputDevice(deviceId);
+    // Note: Web Speech API doesn't support changing input device programmatically
+    // This is a browser limitation - users must change it in browser settings
+    console.log('Input device selected:', deviceId);
   };
 
   const onOutputSelect = (deviceId: string) => {
     setSelectedOutput(deviceId);
-    agent.setOutputDevice(deviceId);
+    // Note: Web Speech API uses the system default output device
+    // This is a browser limitation - users must change it in system settings
+    console.log('Output device selected:', deviceId);
   };
 
   const selectedOutputDevice = audioDevices.outputs.find(
